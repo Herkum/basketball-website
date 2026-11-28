@@ -2030,6 +2030,45 @@ tbody tr:hover {
   white-space: nowrap;
 }
 
+/* Fixed widths so every month's table lines up column-for-column. Still
+   inside .table-scroll, so below min-width it scrolls rather than squeeze. */
+.schedule-table {
+  table-layout: fixed;
+  min-width: 640px;
+}
+
+.schedule-table .col-date { width: 6.5rem; }
+.schedule-table .col-time { width: 5rem; }
+.schedule-table .col-team { width: 5.5rem; }
+.schedule-table .col-ha { width: 2.5rem; }
+.schedule-table .col-score { width: 7rem; }
+/* opponent/location split what's left */
+
+.schedule-table td.col-clip,
+.schedule-table .opponent-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.schedule-table .opponent-cell {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.schedule-table .opponent-name {
+  min-width: 0;
+}
+
+.schedule-table .opponent-record {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
 .news-post img,
 .coach-row img,
 .team-header img {

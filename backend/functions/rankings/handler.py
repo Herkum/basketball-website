@@ -959,6 +959,35 @@ def _refresh(deadline, full=False, manual=False):
                 s["margin"] += _capped(ours - theirs)
                 s["opponents"].append(them)
 
+    # Records (and MaxPreps links) for outside opponents one level out - only those whose own
+    # schedule we have, so every game they've played is in `games` (teams
+    # two levels out are only seen from the other side, so their records
+    # would be partial). Keyed by MaxPreps' short name for the public
+    # Schedule page to match opponents against. A name shared by two
+    # schools (MaxPreps calls both North Torrance and Bakersfield North
+    # "North") is ambiguous, so it's keyed only with the city from the team
+    # path ("/ca/torrance/north-saxons/") - "North Torrance" and
+    # "Torrance North".
+    outside_wl = {t: [0, 0] for t in outside if t in views_by_team}
+    for g in games:
+        for us, ours, theirs in ((g["team_a"], g["score_a"], g["score_b"]), (g["team_b"], g["score_b"], g["score_a"])):
+            if us in outside_wl:
+                outside_wl[us][0 if ours > theirs else 1] += 1
+    by_name = {}
+    for team_id in outside_wl:
+        if names.get(team_id):
+            by_name.setdefault(names[team_id], []).append(team_id)
+    outside_opponents = {}
+    for name, team_ids in by_name.items():
+        for team_id in team_ids:
+            entry = {"record": "{}-{}".format(*outside_wl[team_id]), "url": f"{MAXPREPS}{team_id}basketball/"}
+            if len(team_ids) == 1:
+                outside_opponents[name] = entry
+                continue
+            city = team_id.strip("/").split("/")[1].replace("-", " ").title()
+            outside_opponents[f"{name} {city}"] = entry
+            outside_opponents[f"{city} {name}"] = entry
+
     # Rank only tracked teams - untracked opponents are rated (they still
     # link tracked teams together) but are mostly one- or two-game samples.
     # Teams with no games yet sit at the prior's exact 0.0, so ranking them
@@ -1025,6 +1054,9 @@ def _refresh(deadline, full=False, manual=False):
         "rated_game_count": len(games),
         "rated_team_count": len({g["team_a"] for g in games} | {g["team_b"] for g in games}),
         "teams": teams,
+        # Outside opponents' records and MaxPreps links, {name: {record,
+        # url}} (see outside_wl above).
+        "outside_opponents": outside_opponents,
         "warnings": warnings,
         # How much MaxPreps this run actually touched (see the scrape cache).
         "scrape_stats": {

@@ -117,7 +117,11 @@ lists live as constants in `admin/app.js`.
   - **`"current"`**: `teams` (tracked teams only — `name`, `league`,
     `section`, `record`, `games`, `avg_margin`, `sos`, `srs`/`srs_rank`,
     `url`, MaxPreps' own `league_*`/`overall_*`/`streak` table numbers,
-    `address`/`lat`/`lng`, `color1`/`color2`), `leagues`, `settings`,
+    `address`/`lat`/`lng`, `color1`/`color2`), `outside_opponents`
+    (`{name: {record, url}}` for outside opponents whose schedule was scraped —
+    complete records, computed from the merged games; a name shared by two
+    schools is keyed only as "Name City"/"City Name", e.g. "North
+    Torrance"; read by the public Schedule), `leagues`, `settings`,
     `game_count` (games involving a tracked team), `rated_game_count`/
     `rated_team_count` (everything in the solve), `updated_at`,
     `warnings`. `record` is computed from the scraped games, so it can

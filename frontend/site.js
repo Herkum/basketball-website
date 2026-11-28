@@ -915,7 +915,11 @@ async function initRosterDetailPage() {
 }
 
 async function initSchedulePage() {
-  const pageData = Promise.all([siteFetch(`/schedule/${defaultSeason()}`), siteFetch("/locations")]);
+  const pageData = Promise.all([
+    siteFetch(`/schedule/${defaultSeason()}`),
+    siteFetch("/locations"),
+    siteFetch("/rankings").catch(() => null),
+  ]);
   const { blocks, teams, contacts } = await initLayout();
   const intro = findBlockByGenerator(blocks, "Schedule");
   setPageTitle(intro?.title || "Schedule");
@@ -923,8 +927,31 @@ async function initSchedulePage() {
   if (intro?.body) main.appendChild(el("p", { class: "page-intro", text: intro.body }));
 
   const gymContact = contacts.find((c) => c.type === "Physical Address");
-  const [games, locations] = await pageData;
+  const [games, locations, rankings] = await pageData;
   const locationsById = Object.fromEntries(locations.map((l) => [l.location_id, l]));
+
+  // Opponent records and MaxPreps links come from the Rankings cache -
+  // tracked teams, plus `outside_opponents` for the outside opponents it
+  // scrapes - matched by exact (case-insensitive) school name. Varsity
+  // games only: the scrape is Varsity-only (JV/Frosh programs rarely keep
+  // their MaxPreps pages up), so on a JV/Frosh row it'd be the wrong team.
+  const opponentsByName = Object.fromEntries([
+    ...Object.entries(rankings?.outside_opponents || {}).map(([name, o]) => [name.toLowerCase(), o]),
+    ...(rankings?.teams || []).map((t) => [
+      (t.name || "").toLowerCase(),
+      { record: t.overall_record || t.record || "", url: t.url },
+    ]),
+  ]);
+  function opponentInfo(g) {
+    if ((teamsById[g.team_id]?.name || "").toLowerCase() !== "varsity") return {};
+    // An opponent written "School/City" (e.g. "Burroughs/Burbank") also
+    // tries "School City" - how outside_opponents keys a name two schools
+    // share - then just "School".
+    const name = (g.opponent || "").trim().toLowerCase();
+    const [school, city] = name.split("/").map((p) => p.trim());
+    const keys = city ? [name, `${school} ${city}`, school] : [name];
+    return opponentsByName[keys.find((k) => opponentsByName[k])] || {};
+  }
 
   // Schedule denormalizes a Location's name/address onto the game at save
   // time (so this page doesn't strictly need this lookup) - but resolving
@@ -962,6 +989,24 @@ async function initSchedulePage() {
     return y && m ? `${MONTH_NAMES[m - 1]} ${y}` : "";
   }
 
+  // Fixed column widths (table-layout: fixed in site.css) so every month's
+  // table lines up; long opponent/location names clip with an ellipsis and
+  // keep the full text as a tooltip.
+  const SCHEDULE_COLS = ["date", "time", "team", "ha", "opponent", "location", "score"];
+
+  function opponentCell(g) {
+    const name = g.opponent || "";
+    const { record, url } = opponentInfo(g);
+    const nameNode = url
+      ? el("a", { class: "opponent-name", href: url, target: "_blank", rel: "noopener", text: name })
+      : el("span", { class: "opponent-name", text: name });
+    const cell = el("td", { title: record ? `${name} (${record})` : name }, [
+      el("div", { class: "opponent-cell" }, [nameNode]),
+    ]);
+    if (record) cell.firstChild.appendChild(el("span", { class: "opponent-record nums", text: `(${record})` }));
+    return cell;
+  }
+
   function renderTable(filterTeamId) {
     tableContainer.innerHTML = "";
     const filtered = filterTeamId ? sorted.filter((g) => g.team_id === filterTeamId) : sorted;
@@ -983,7 +1028,7 @@ async function initSchedulePage() {
     for (const group of groups) {
       const tbody = el("tbody");
       for (const g of group.games) {
-        const addressCell = el("td");
+        const addressCell = el("td", { class: "col-clip" });
         if (g.home_away === "Home") {
           addressCell.appendChild(
             gymContact
@@ -1000,6 +1045,8 @@ async function initSchedulePage() {
             addressCell.appendChild(el("span", { text: locName }));
           }
         }
+
+        if (addressCell.textContent) addressCell.title = addressCell.textContent;
 
         let scoreCell;
         if (g.our_score && g.opponent_score) {
@@ -1018,9 +1065,9 @@ async function initSchedulePage() {
           el("tr", {}, [
             el("td", { class: "nums", text: g.date || "" }),
             el("td", { class: "nums", text: g.time || "" }),
-            el("td", { text: teamsById[g.team_id]?.name || "" }),
+            el("td", { class: "col-clip", text: teamsById[g.team_id]?.name || "" }),
             el("td", { text: matchupPrefix(g) }),
-            el("td", { text: g.opponent || "" }),
+            opponentCell(g),
             addressCell,
             scoreCell,
           ])
@@ -1031,6 +1078,7 @@ async function initSchedulePage() {
       tableContainer.appendChild(
         sectionDivider(`${group.label} · ${count} game${count === 1 ? "" : "s"}`, [
           el("div", { class: "table-scroll" }, [el("table", { class: "schedule-table" }, [
+            el("colgroup", {}, SCHEDULE_COLS.map((c) => el("col", { class: `col-${c}` }))),
             el(
               "thead",
               {},

@@ -135,7 +135,14 @@ share `site.js`/`site.css`. `frontend/admin/` is the separate admin SPA
 - **Schedule** (`initSchedulePage`): the same team-filtered games as a
   month-grouped table (`renderTable`) or a read-only month calendar
   (`buildCalendar`, mirroring the admin's), switched by a List/Calendar
-  toggle through `renderView()`.
+  toggle through `renderView()`. The list's tables share fixed column
+  widths (`SCHEDULE_COLS`, `table-layout: fixed`) so months line up;
+  long Team/Opponent/Location text clips with an ellipsis (full text in
+  the tooltip). On Varsity games only (the scrape is Varsity-only),
+  opponents show their record and link to MaxPreps when `/rankings` has
+  them (exact case-insensitive name match against
+  tracked `teams` and `outside_opponents`; an opponent written
+  "School/City" also tries "School City", then "School").
 - **Rosters**: `rosters.html` is a card index; `roster.html?team=<id>`
   (`initRosterDetailPage`) shows one team's photo, coaches, and players.
   The Coaches page derives each coach's team(s) from Rosters' `coach_ids`.
