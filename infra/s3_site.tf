@@ -113,6 +113,10 @@ locals {
     ".html" = "text/html"
     ".js"   = "application/javascript"
     ".css"  = "text/css"
+    # Images referenced from Content Block HTML (e.g. the Donate page's
+    # Cheddar Up QR code) - without a type they'd be served as
+    # application/octet-stream.
+    ".png" = "image/png"
   }
   # every static asset except .tpl templates (rendered separately below) and
   # the local-dev config.js files (real local files for `python3 -m

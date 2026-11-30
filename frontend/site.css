@@ -637,6 +637,66 @@ main {
   color: var(--muted);
 }
 
+/* Donate page payment methods (Donate Content Block HTML): the "Winter
+   Donation Payment Methods" graphic, with a link laid over each row
+   (positioned in % of the image, so they track it at any width - inline
+   style on each <a>) and the real Cheddar Up QR code over the graphic's
+   "QR Code" placeholder box. */
+.rich-text-html .donate-graphic {
+  position: relative;
+  max-width: 640px;
+  margin: 1rem 0 1.5rem;
+}
+
+.rich-text-html .donate-graphic > img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.rich-text-html .donate-graphic a {
+  position: absolute;
+  border-radius: 6px;
+}
+
+.rich-text-html .donate-graphic a:hover,
+.rich-text-html .donate-graphic a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 0;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.rich-text-html .donate-graphic .donate-qr {
+  position: absolute;
+  background: #fff;
+  pointer-events: none;
+}
+
+/* At phone widths the overlaid QR shrinks to ~30px - too small to scan -
+   so a full-size copy shows under the graphic instead (desktop hides it). */
+.rich-text-html .donate-qr-mobile {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .rich-text-html .donate-qr-mobile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 1.5rem;
+    text-align: center;
+  }
+
+  .rich-text-html .donate-qr-mobile img {
+    width: 180px;
+    height: 180px;
+    padding: 8px;
+    background: #fff;
+    border: 1px solid var(--border);
+  }
+}
+
 .rich-text-html .sponsor-tiers {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -1173,7 +1233,8 @@ img.thumb-clickable {
   box-shadow: 0 0 0 1px var(--color-accent);
 }
 
-.coach-modal-backdrop {
+.coach-modal-backdrop,
+.html-modal-backdrop {
   position: fixed;
   inset: 0;
   background: color-mix(in srgb, var(--color-black, #000) 55%, transparent);
@@ -1221,7 +1282,8 @@ img.thumb-clickable {
   padding-right: 0.5rem;
 }
 
-.coach-modal-close {
+.coach-modal-close,
+.html-modal-close {
   position: absolute;
   /* Above the photo: .plate's filter gives the image its own stacking
      layer, which would otherwise paint over this button. */
@@ -1247,6 +1309,28 @@ img.thumb-clickable {
     align-items: center;
     text-align: center;
   }
+}
+
+/* Content Block <template> popup (openHtmlPopup in site.js) - e.g. the
+   Donate page's booster mailing address. Backdrop/close button shared
+   with the coach modal above. */
+.html-modal {
+  position: relative;
+  background: var(--bg);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: 2rem 2.25rem 1.75rem;
+  max-width: 26rem;
+  width: 100%;
+}
+
+.html-modal h2 {
+  margin: 0 0 0.75rem;
+}
+
+.html-modal p {
+  margin: 0 0 0.6rem;
+  text-align: left;
 }
 
 /* News/Event "Full Article" popup (openNewsModal in site.js) - same fixed-
@@ -1663,7 +1747,7 @@ tbody tr:hover {
   height: 540px;
   border: 1px solid var(--color-border, var(--border));
   border-radius: var(--radius-md);
-  background: var(--color-surface, #fff);
+  background: #fff;
 }
 
 @media (max-width: 720px) {

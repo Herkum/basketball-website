@@ -135,6 +135,36 @@ function openPhotoModal(photo) {
   window.addEventListener("keydown", onKey);
 }
 
+// Popup for a Content Block's own <template> content (see
+// initHtmlBlockPage's data-popup hook). Shares the coach modal's backdrop
+// and close-button styling.
+let htmlPopupBackdrop = null;
+function openHtmlPopup(content) {
+  if (htmlPopupBackdrop) htmlPopupBackdrop.remove();
+
+  const closeBtn = el("button", { type: "button", class: "html-modal-close", "aria-label": "Close" }, [document.createTextNode("×")]);
+  const modal = el("div", { class: "html-modal rich-text-html", role: "dialog", "aria-modal": "true" }, [closeBtn, content]);
+  const backdrop = el("div", { class: "html-modal-backdrop" }, [modal]);
+  htmlPopupBackdrop = backdrop;
+  document.body.appendChild(backdrop);
+  closeBtn.focus();
+
+  function close() {
+    backdrop.remove();
+    if (htmlPopupBackdrop === backdrop) htmlPopupBackdrop = null;
+    window.removeEventListener("keydown", onKey);
+  }
+  function onKey(e) {
+    if (e.key === "Escape") close();
+  }
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) close();
+  });
+  modal.addEventListener("click", (e) => e.stopPropagation());
+  closeBtn.addEventListener("click", close);
+  window.addEventListener("keydown", onKey);
+}
+
 // Content Blocks with a Generator drive a dedicated public page (see
 // CLAUDE.md) - look one up by its Generator value instead of its title, so
 // the admin can rename the block freely without breaking the link.
@@ -757,6 +787,17 @@ async function initHtmlBlockPage(generator, fallbackTitle) {
   if (block?.body) {
     const container = el("div", { class: "rich-text rich-text-html" });
     container.innerHTML = block.body;
+    // Block HTML can't carry scripts (innerHTML never runs them), so popups
+    // are declarative: a link with data-popup="<id>" opens the block's own
+    // <template id="<id>"> in a modal (e.g. Donate's Check row -> the
+    // booster mailing address), keeping the popup text editable in the admin.
+    container.addEventListener("click", (e) => {
+      const trigger = e.target.closest("[data-popup]");
+      const template = trigger && container.querySelector(`template#${CSS.escape(trigger.dataset.popup)}`);
+      if (!template) return;
+      e.preventDefault();
+      openHtmlPopup(template.content.cloneNode(true));
+    });
     main.appendChild(container);
   } else {
     main.appendChild(el("p", { class: "empty-state", text: "Nothing here yet." }));

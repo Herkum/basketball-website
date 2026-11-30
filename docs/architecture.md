@@ -76,7 +76,18 @@ share `site.js`/`site.css`. `frontend/admin/` is the separate admin SPA
   files. Exceptions: **Mission Statement** (`initMissionPage`) and
   **Store/Sponsorships/Donate/Games Online** (`initHtmlBlockPage`) render
   `body` as raw HTML — they hold admin-authored markup or pasted embeds
-  (store widget, donate iframe, Hudl links). **Logo** drives no page; its
+  (store widget, donate iframe, Hudl links). Donate's payment methods
+  are the `frontend/images/winter-donation-methods.png` graphic in a
+  `.donate-graphic` box, with a link laid over each row (inline `%`
+  positions, so a new graphic means re-measuring them) and
+  `cheddar-up-qr.png` over its "QR Code" placeholder (at phone widths,
+  where that overlay is ~30px, a full-size `.donate-qr-mobile` copy shows
+  under the graphic instead). Its Check row
+  opens the booster mailing address in a popup: in any of these HTML
+  blocks, a link with `data-popup="<id>"` opens the block's own
+  `<template id="<id>">` via `openHtmlPopup()` (block HTML can't run
+  scripts, so `initHtmlBlockPage` wires the clicks). `.png` is in
+  `s3_site.tf`'s `content_types` so these are served as images. **Logo** drives no page; its
   `title` is our school name for row matching and `league_name` labels the
   footer/Home standings. **Home** has no generator and is found by title
   (`findBlock`).
