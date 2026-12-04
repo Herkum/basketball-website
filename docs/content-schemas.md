@@ -159,7 +159,13 @@ lists live as constants in `admin/app.js`.
     one more check 7+ days later (CIF State regionals take some
     section-playoff losers, whose state game is added days later);
     a league table when a member has a new result, or weekly, or when
-    its configured path changes. The admin's button runs a "manual"
+    its configured path changes. A tracked team's schedule is also
+    re-fetched when its scored games don't add up to the `overall_record`
+    on a league table fetched after it (e.g. a run before 9am re-fetched
+    the table for another member's result while this team's score wasn't
+    "due" yet) — only when the table is newer, so a mismatch MaxPreps
+    never resolves costs one re-fetch per table fetch
+    (`record_mismatch_refetches` in `scrape_stats`). The admin's button runs a "manual"
     refresh: any game dated today or earlier counts, so a score entered
     tonight shows up tonight (but nothing fetched in the last 10 minutes
     is re-fetched). A failed fetch falls back to the cached copy with a

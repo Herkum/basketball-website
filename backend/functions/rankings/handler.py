@@ -153,6 +153,10 @@ FETCH_DELAY_SECONDS = 5
 #     _season_over), after which it's never fetched again;
 #   - a league table is re-fetched when one of its teams has a new result,
 #     or weekly;
+#   - a tracked team's schedule is also re-fetched when its scored games
+#     don't add up to the overall record on a league table fetched after
+#     it (MaxPreps had the score before SCORES_IN_BY_HOUR, say) - once per
+#     table fetch, so a mismatch MaxPreps never resolves can't repeat;
 #   - once a score is overdue, the page is re-tried at most every
 #     LATE_SCORE_RETRY_SECONDS;
 #   - an admin-started ("manual") refresh treats any game dated today or
@@ -427,6 +431,13 @@ def _save_league(slug, path, members):
             "members": members,
         }
     )
+
+
+def _views_record(views):
+    """A team's W-L from its own schedule's scored games, in MaxPreps'
+    table format ("7-1") for comparing with `overall_record`."""
+    wins = sum(1 for v in views if int(v["points_for"]) > int(v["points_against"]))
+    return f"{wins}-{len(views) - wins}"
 
 
 def _league_due(cache, league_path, member_ids, teams_with_new_games, today, full):
@@ -852,6 +863,9 @@ def _refresh(deadline, full=False, manual=False):
     addresses = {}
     colors = {}
     teams_with_new_games = set()
+    # Schedules already fetched (or tried) this run - nothing to gain from
+    # the record-mismatch re-fetch below.
+    attempted = set()
     stats_fetched = stats_cached = failures = 0
     for team_id in tracked:
         try:
@@ -860,6 +874,8 @@ def _refresh(deadline, full=False, manual=False):
             failures += 1
             warnings.append(f"schedule {team_id}: {exc}")
             continue
+        if fetched or failed:
+            attempted.add(team_id)
         # A fallback to the cached copy still counts toward the
         # mostly-failed check below (e.g. MaxPreps blocking us).
         failures += failed
@@ -893,6 +909,38 @@ def _refresh(deadline, full=False, manual=False):
         for member in members:
             if member["team_id"] in tracked:
                 tracked[member["team_id"]].update(member)
+
+    # A league table can be ahead of a member's cached schedule (a run
+    # before SCORES_IN_BY_HOUR re-fetches the table for another member's
+    # result, while this team's score isn't "due" yet), leaving our record
+    # behind MaxPreps' own. Re-fetch a schedule whose scored games don't
+    # match its table's overall record - but only when the table was
+    # fetched after the schedule, so a mismatch MaxPreps never resolves
+    # costs one re-fetch per table fetch rather than one every run.
+    league_fetched_at = {
+        slug: int(time.time()) if slug in leagues_fetched else int(caches[f"league#{slug}"].get("fetched_at", 0))
+        for slug in league_members
+    }
+    record_refetches = 0
+    for team_id, t in tracked.items():
+        if team_id in attempted or team_id not in views_by_team:
+            continue
+        if _views_record(views_by_team[team_id]) == t.get("overall_record"):
+            continue
+        cache = caches.get(f"sched#{team_id}")
+        if not cache or int(cache.get("fetched_at", 0)) >= league_fetched_at.get(t["league"], 0):
+            continue
+        try:
+            views, address, colors[team_id] = fetch_schedule(team_id, cache)
+        except Exception as exc:
+            warnings.append(f"schedule {team_id}: {exc} (record-mismatch re-fetch) - using the cached copy")
+            continue
+        views_by_team[team_id] = views
+        if address and address.get("street"):
+            addresses[team_id] = address
+        stats_fetched += 1
+        stats_cached -= 1
+        record_refetches += 1
 
     # Our League Standings follow our league's table - rewritten only when
     # it was actually re-fetched this run.
@@ -1065,6 +1113,7 @@ def _refresh(deadline, full=False, manual=False):
             "pages_fetched": _fetch_count,
             "schedules_fetched": stats_fetched,
             "schedules_from_cache": stats_cached,
+            "record_mismatch_refetches": record_refetches,
             "leagues_fetched": len(leagues_fetched),
             "playoff_start": playoff_start.isoformat() if playoff_start else None,
         },
