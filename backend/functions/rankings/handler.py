@@ -24,6 +24,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -1169,14 +1170,40 @@ def _caller_permissions(event):
     return set(permissions)
 
 
-def _take_refresh_lock():
-    """Atomically claim the refresh lock; False if a live run holds it."""
+def _take_refresh_lock(token=None):
+    """Atomically claim the refresh lock; False if a live run holds it.
+    `token` (POST /rankings only) is handed to the async run it starts,
+    which must claim it - see _claim_admin_lock."""
     now = int(time.time())
+    item = {"cache_id": REFRESH_LOCK_ID, "started_at": now}
+    if token:
+        item["token"] = token
     try:
         table.put_item(
-            Item={"cache_id": REFRESH_LOCK_ID, "started_at": now},
+            Item=item,
             ConditionExpression="attribute_not_exists(cache_id) OR started_at < :stale",
             ExpressionAttributeValues={":stale": now - REFRESH_LOCK_STALE_SECONDS},
+        )
+        return True
+    except dynamodb.meta.client.exceptions.ConditionalCheckFailedException:
+        return False
+
+
+def _claim_admin_lock(token):
+    """The run POST /rankings started proceeds under the lock the POST
+    took - but only by claiming its one-time token, so a second delivery
+    of the same async event (or a hand-made {"source": "admin"} invoke)
+    finds it already claimed, or never issued, and skips instead of
+    overlapping the real run."""
+    if not token:
+        return False
+    try:
+        table.update_item(
+            Key={"cache_id": REFRESH_LOCK_ID},
+            UpdateExpression="SET claimed = :t",
+            ConditionExpression="#tok = :token AND attribute_not_exists(claimed)",
+            ExpressionAttributeNames={"#tok": "token"},
+            ExpressionAttributeValues={":token": token, ":t": True},
         )
         return True
     except dynamodb.meta.client.exceptions.ConditionalCheckFailedException:
@@ -1187,14 +1214,15 @@ def _start_async_refresh(event):
     perms = _caller_permissions(event)
     if "Admin" not in perms and REQUIRED_PERMISSION not in perms:
         return _response(403, {"error": "forbidden"})
-    if not _take_refresh_lock():
+    token = uuid.uuid4().hex
+    if not _take_refresh_lock(token):
         lock = table.get_item(Key={"cache_id": REFRESH_LOCK_ID}).get("Item") or {}
         return _response(409, {"error": "a refresh is already running", "refresh_started_at": lock.get("started_at")})
     try:
         lambda_client.invoke(
             FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"],
             InvocationType="Event",
-            Payload=json.dumps({"source": "admin"}).encode(),
+            Payload=json.dumps({"source": "admin", "lock_token": token}).encode(),
         )
     except Exception as exc:
         table.delete_item(Key={"cache_id": REFRESH_LOCK_ID})
@@ -1216,10 +1244,15 @@ def handler(event, context):
             return {"skipped": True, "reason": f"no games were played {yesterday}"}
         # Hold the lock for the whole run, so runs never overlap. The
         # admin's POST already took it and then invoked us with
-        # source=admin; any other run (the schedule, a CLI invoke - or a
-        # CLI retry of one) must take it itself and skips if a refresh is
-        # already running, rather than scraping the same pages twice.
-        if event.get("source") != "admin" and not _take_refresh_lock():
+        # source=admin and its lock's one-time token, which we must claim;
+        # any other run (the schedule, a CLI invoke - or a CLI retry of
+        # one) must take it itself. Either way, a run that can't skips
+        # rather than scraping the same pages twice.
+        if event.get("source") == "admin":
+            got_lock = _claim_admin_lock(event.get("lock_token"))
+        else:
+            got_lock = _take_refresh_lock()
+        if not got_lock:
             lock = table.get_item(Key={"cache_id": REFRESH_LOCK_ID}).get("Item") or {}
             print(f"skipped: a refresh is already running (started_at={lock.get('started_at')})")
             return {"skipped": True, "reason": "a refresh is already running", "refresh_started_at": lock.get("started_at")}

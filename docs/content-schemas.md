@@ -211,7 +211,11 @@ lists live as constants in `admin/app.js`.
     second POST gets 409, and a scheduled or CLI run (or a CLI's silent
     retry of a long invoke) that finds a live lock skips with
     `{"skipped": true}`. Only the run the admin's POST starts
-    (`source: "admin"`) proceeds under the lock the POST already took.
+    (`source: "admin"`) proceeds under the lock the POST already took —
+    by claiming the one-time `lock_token` the POST stored on the lock and
+    passed in the event (`_claim_admin_lock`), so a duplicate delivery or
+    a hand-made `{"source": "admin"}` invoke skips too. To get the
+    admin's manual-mode refresh, use the button, not a CLI invoke.
     The admin polls until it clears. Requests to MaxPreps are spaced 5s
     apart (`FETCH_DELAY_SECONDS`) to keep the load light — fine with the
     cache's handful of pages, but a run that must fetch everything
