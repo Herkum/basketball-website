@@ -1210,6 +1210,21 @@ def _claim_admin_lock(token):
         return False
 
 
+def _skip_reason(event, lock):
+    """Why a refresh invoke didn't get the lock, given the lock row as it
+    is now ({} if none) - for the skip log line and return value."""
+    if event.get("source") != "admin":
+        return "a refresh is already running"
+    token = event.get("lock_token")
+    if not token:
+        return "source=admin without a lock_token - only POST /rankings (the admin's button) can start an admin refresh"
+    if lock.get("token") == token:
+        return "this admin refresh's lock was already claimed - a duplicate delivery of the same invoke"
+    if lock:
+        return "the refresh lock is held by another run"
+    return "no refresh lock to claim - it was cleared or expired before this run started"
+
+
 def _start_async_refresh(event):
     perms = _caller_permissions(event)
     if "Admin" not in perms and REQUIRED_PERMISSION not in perms:
@@ -1254,8 +1269,9 @@ def handler(event, context):
             got_lock = _take_refresh_lock()
         if not got_lock:
             lock = table.get_item(Key={"cache_id": REFRESH_LOCK_ID}).get("Item") or {}
-            print(f"skipped: a refresh is already running (started_at={lock.get('started_at')})")
-            return {"skipped": True, "reason": "a refresh is already running", "refresh_started_at": lock.get("started_at")}
+            reason = _skip_reason(event, lock)
+            print(f"skipped: {reason} (started_at={lock.get('started_at')})")
+            return {"skipped": True, "reason": reason, "refresh_started_at": lock.get("started_at")}
         try:
             # {"full": true} (a manual invoke) ignores the scrape cache.
             item = _refresh(
