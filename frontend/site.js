@@ -232,6 +232,9 @@ function pageForGenerator(generator) {
 // once from initLayout(), which every page calls before rendering its
 // own content.
 let lightboxInitialized = false;
+// Set by initImageLightbox - lets a modal that stops click propagation
+// (e.g. openNewsModal) still open its photo full-size.
+let openLightbox = null;
 function initImageLightbox() {
   if (lightboxInitialized) return;
   lightboxInitialized = true;
@@ -253,6 +256,7 @@ function initImageLightbox() {
     img.alt = alt || "";
     backdrop.hidden = false;
   }
+  openLightbox = open;
 
   document.addEventListener("click", (e) => {
     const target = e.target.closest("img.plate, img.thumb-clickable");
@@ -262,7 +266,12 @@ function initImageLightbox() {
     if (e.target === backdrop || e.target === closeBtn) close();
   });
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !backdrop.hidden) close();
+    if (e.key === "Escape" && !backdrop.hidden) {
+      close();
+      // Registered before any modal's keydown listener, so this keeps
+      // Escape from also closing a News popup sitting underneath.
+      e.stopImmediatePropagation();
+    }
   });
 }
 
@@ -1479,6 +1488,10 @@ function openNewsModal(item, photos = []) {
     if (e.target === backdrop) close();
   });
   modal.addEventListener("click", (e) => e.stopPropagation());
+  // That stopPropagation also keeps the photo's click from reaching the
+  // document-level lightbox listener, so open it here directly.
+  const photo = modal.querySelector(".news-modal-photo");
+  if (photo && openLightbox) photo.addEventListener("click", () => openLightbox(photo.src, item.title || ""));
   closeBtn.addEventListener("click", close);
   window.addEventListener("keydown", onKey);
 }

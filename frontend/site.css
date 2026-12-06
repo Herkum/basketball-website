@@ -1179,7 +1179,9 @@ img.thumb-clickable {
   align-items: center;
   justify-content: center;
   padding: 2rem;
-  z-index: 100;
+  /* Above every modal backdrop (100, photo modal 110) - the News popup's
+     photo opens this on top of the popup. */
+  z-index: 120;
 }
 
 /* site.css has no blanket `[hidden] { display: none !important }` guard

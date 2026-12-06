@@ -729,9 +729,14 @@ async function renderGenericSection(container, meta, ctx = {}) {
       rows.sort((a, b) => {
         const av = cellFor(col, a).text || "",
           bv = cellFor(col, b).text || "";
+        // ISO dates compare as strings - the digit-stripping parseFloat
+        // below would cut "2026-12-05" down to just 2026, tying every
+        // date in the same year (same bug Schedule's paintList avoids).
+        const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+        const bothDates = isoDateRe.test(av) && isoDateRe.test(bv);
         const na = parseFloat(String(av).replace(/[^0-9.\-]/g, "")),
           nb = parseFloat(String(bv).replace(/[^0-9.\-]/g, ""));
-        const cmp = !isNaN(na) && !isNaN(nb) && String(av).trim() !== "" && String(bv).trim() !== "" ? na - nb : String(av).localeCompare(String(bv));
+        const cmp = !bothDates && !isNaN(na) && !isNaN(nb) && String(av).trim() !== "" && String(bv).trim() !== "" ? na - nb : String(av).localeCompare(String(bv));
         return sort.dir === "asc" ? cmp : -cmp;
       });
     }
