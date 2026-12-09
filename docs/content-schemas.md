@@ -159,7 +159,12 @@ lists live as constants in `admin/app.js`.
     one more check 7+ days later (CIF State regionals take some
     section-playoff losers, whose state game is added days later);
     a league table when a member has a new result, or weekly, or when
-    its configured path changes. A tracked team's schedule is also
+    its configured path changes, or when a member's schedule fetched
+    after the table has a different record (MaxPreps' table lags the
+    schedule pages — a table read just after a result can keep the old
+    record, and no later "new game" would ever correct it). The admin's
+    manual refresh always re-reads our own league's table (unless read
+    in the last 10 minutes). A tracked team's schedule is also
     re-fetched when its scored games don't add up to the `overall_record`
     on a league table fetched after it (e.g. a run before 9am re-fetched
     the table for another member's result while this team's score wasn't

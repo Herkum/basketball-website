@@ -441,12 +441,19 @@ def _views_record(views):
     return f"{wins}-{len(views) - wins}"
 
 
-def _league_due(cache, league_path, member_ids, teams_with_new_games, today, full):
+def _league_due(cache, league_path, member_ids, teams_with_new_games, today, full, behind=(), standings_manual=False):
+    """`behind`: members whose own schedule, fetched after this table, has a
+    different record - MaxPreps' table lags the schedule pages, so a table
+    fetched just after a result can still show the old record, and no later
+    "new game" would ever bring it up to date. `standings_manual`: the
+    admin's refresh always re-reads our own league's table (one page)."""
     if full or not cache or cache.get("path") != league_path:
         return True
     if (today - date.fromisoformat(cache["fetched_on"])).days >= LEAGUE_RECHECK_DAYS:
         return True
-    return any(t in teams_with_new_games for t in member_ids)
+    if standings_manual and time.time() - int(cache.get("fetched_at", 0)) >= MANUAL_MIN_SECONDS:
+        return True
+    return any(t in teams_with_new_games or t in behind for t in member_ids)
 
 
 def _write_standings(members, source_url, warnings):
@@ -867,6 +874,7 @@ def _refresh(deadline, full=False, manual=False):
     # Schedules already fetched (or tried) this run - nothing to gain from
     # the record-mismatch re-fetch below.
     attempted = set()
+    schedule_fetched_at = {}
     stats_fetched = stats_cached = failures = 0
     for team_id in tracked:
         try:
@@ -885,19 +893,34 @@ def _refresh(deadline, full=False, manual=False):
             addresses[team_id] = address
         stats_fetched += fetched
         stats_cached += not fetched
+        schedule_fetched_at[team_id] = (
+            int(time.time()) if fetched else int((caches.get(f"sched#{team_id}") or {}).get("fetched_at", 0))
+        )
         if new_games:
             teams_with_new_games.add(team_id)
     # Refuse to overwrite a good cache with a mostly-failed scrape.
     if failures > len(tracked) / 2:
         raise RuntimeError(f"{failures}/{len(tracked)} schedule scrapes failed: " + "; ".join(warnings[-5:]))
 
-    # Cached league tables are re-fetched only when a member has a new
-    # result (or weekly), refreshing MaxPreps' own table numbers.
+    # Cached league tables are re-fetched when a member has a new result,
+    # when a member's newer schedule disagrees with the table (the table
+    # lagged), weekly, or - for our own league - on every admin refresh,
+    # refreshing MaxPreps' own table numbers.
     for spec, league_path, slug in league_specs:
         if slug in leagues_fetched or slug not in league_members:
             continue
         member_ids = [m["team_id"] for m in league_members[slug]]
-        if not _league_due(caches.get(f"league#{slug}"), league_path, member_ids, teams_with_new_games, today, full):
+        cache = caches.get(f"league#{slug}")
+        table_at = int((cache or {}).get("fetched_at", 0))
+        behind = {
+            m["team_id"]
+            for m in league_members[slug]
+            if m["team_id"] in views_by_team
+            and schedule_fetched_at.get(m["team_id"], 0) > table_at
+            and _views_record(views_by_team[m["team_id"]]) != m.get("overall_record")
+        }
+        standings_manual = manual and bool(spec.get("standings"))
+        if not _league_due(cache, league_path, member_ids, teams_with_new_games, today, full, behind, standings_manual):
             continue
         try:
             members = scrape_league(league_path)

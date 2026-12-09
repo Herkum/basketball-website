@@ -14,8 +14,13 @@ function matchupPrefix(g) {
   return g.home_away === "Away" ? "at" : "vs";
 }
 
+// Local calendar date (YYYY-MM-DD), not UTC: toISOString() is UTC, so in
+// Pacific time it rolls to tomorrow at 4-5pm and hides today's games.
 function isoDate(date) {
-  return date.toISOString().slice(0, 10);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 // Basketball seasons span a calendar-year boundary (roughly Nov-Feb), so
