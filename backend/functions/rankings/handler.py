@@ -164,7 +164,8 @@ FETCH_DELAY_SECONDS = 5
 #     earlier as due - so a score entered tonight shows up tonight - but
 #     never re-fetches a page fetched in the last MANUAL_MIN_SECONDS;
 #   - league locations are configuration (TRACKED_LEAGUES `path`), and
-#     addresses/colors ride along on the schedule row (static).
+#     addresses ride along on the schedule row (static). School colors
+#     aren't scraped at all - see the "colors" row in resolve_colors().
 # A direct invoke with {"full": true} ignores all of it.
 SCHEDULE_RECHECK_DAYS = 7
 LEAGUE_RECHECK_DAYS = 7
@@ -333,10 +334,10 @@ def _cached_schedule(cache):
         {**v, "points_for": int(v["points_for"]), "points_against": int(v["points_against"]), "away": bool(v["away"])}
         for v in cache.get("views", [])
     ]
-    return views, cache.get("address"), dict(cache.get("colors") or {}), list(cache.get("scheduled", []))
+    return views, cache.get("address"), list(cache.get("scheduled", []))
 
 
-def _save_schedule(team_id, views, address, colors, scheduled):
+def _save_schedule(team_id, views, address, scheduled):
     table.put_item(
         Item={
             "cache_id": f"sched#{team_id}",
@@ -344,7 +345,6 @@ def _save_schedule(team_id, views, address, colors, scheduled):
             "fetched_at": int(time.time()),
             "views": views,
             "address": address,
-            "colors": colors,
             "scheduled": scheduled,
         }
     )
@@ -505,10 +505,7 @@ def scrape_schedule(team_id):
 
     Also returns the school's own street address - the page's first
     schema.org PostalAddress (JSON-LD) is the team's school; later ones
-    belong to opponents - and its MaxPreps school colors: the page's
-    embedded team records each carry `teamCanonicalUrl` followed shortly by
-    `"color1":"222222","color2":"FFC005"` (hex, no #; blank/null when
-    unset), and we take the record whose URL is this team's own.
+    belong to opponents.
     """
     html = _fetch(team_id + "basketball/schedule/")
     address = None
@@ -526,16 +523,6 @@ def scrape_schedule(team_id):
         except ValueError:
             pass
 
-    colors = {}
-    own = re.search(r'"teamCanonicalUrl":"https://www\.maxpreps\.com' + re.escape(team_id) + r'basketball/"(.{0,1500})', html, re.S)
-    if own:
-        # Stop at the next team record so a team with no colors of its own
-        # can't pick up a neighbouring opponent's.
-        record = own.group(1).split('"teamCanonicalUrl"')[0]
-        for key in ("color1", "color2"):
-            hex_match = re.search(r'"' + key + r'":"([0-9A-Fa-f]{6})"', record)
-            if hex_match:
-                colors[key] = "#" + hex_match.group(1).lower()
     games = []
     # Every listed contest, played or not - the scrape cache uses the dates
     # to know when this schedule next needs re-checking.
@@ -579,7 +566,7 @@ def scrape_schedule(team_id):
         )
     # A contest can appear in more than one row (e.g. a tournament block).
     scheduled = list({c["contest_id"]: c for c in scheduled}.values())
-    return games, address, colors, scheduled
+    return games, address, scheduled
 
 
 def _address_line(address):
@@ -642,6 +629,19 @@ def resolve_locations(addresses, names, warnings):
     if changed:
         table.put_item(Item={"cache_id": "geo", "updated_at": int(time.time()), "locations": {**cached, **locations}})
     return locations
+
+
+def resolve_colors(tracked, warnings):
+    """team_id -> {color1, color2} from the "colors" row. School colors never
+    change, so they're not scraped by refreshes - the row was filled once,
+    by hand, from tracked teams' MaxPreps schedule pages. A tracked team
+    missing from it (a newly tracked league) gets a plain shield and a
+    warning until it's added."""
+    cached = (table.get_item(Key={"cache_id": "colors"}).get("Item") or {}).get("colors", {})
+    missing = sorted(t["name"] for team_id, t in tracked.items() if team_id not in cached)
+    if missing:
+        warnings.append("no school colors (add to the \"colors\" row): " + ", ".join(missing))
+    return {team_id: dict(cached[team_id]) for team_id in tracked if team_id in cached}
 
 
 def merge_games(views_by_team):
@@ -844,32 +844,31 @@ def _refresh(deadline, full=False, manual=False):
         treats an empty page as one when the cache had contests (an error
         or consent page, or a markup change) - so it's never saved over
         good data and frozen there until the weekly recheck."""
-        views, address, colors_, scheduled = scrape_schedule(team_id)
+        views, address, scheduled = scrape_schedule(team_id)
         if not scheduled and cache and cache.get("scheduled"):
             raise ValueError("schedule page came back with no games - kept the cached copy")
-        _save_schedule(team_id, views, address, colors_, scheduled)
-        return views, address, colors_
+        _save_schedule(team_id, views, address, scheduled)
+        return views, address
 
     def load_schedule(team_id):
-        """(views, address, colors, fetched?, has_new_games?, failed?)."""
+        """(views, address, fetched?, has_new_games?, failed?)."""
         cache = caches.get(f"sched#{team_id}")
         if not _schedule_due(cache, now, full, manual, playoff_start):
-            views, address, colors_, _ = _cached_schedule(cache)
-            return views, address, colors_, False, False, False
+            views, address, _ = _cached_schedule(cache)
+            return views, address, False, False, False
         try:
-            views, address, colors_ = fetch_schedule(team_id, cache)
+            views, address = fetch_schedule(team_id, cache)
         except Exception as exc:
             if not cache:
                 raise
             warnings.append(f"schedule {team_id}: {exc} - using the cached copy")
-            views, address, colors_, _ = _cached_schedule(cache)
-            return views, address, colors_, False, False, True
+            views, address, _ = _cached_schedule(cache)
+            return views, address, False, False, True
         old = {v["contest_id"] for v in (cache or {}).get("views", [])}
-        return views, address, colors_, True, any(v["contest_id"] not in old for v in views), False
+        return views, address, True, any(v["contest_id"] not in old for v in views), False
 
     views_by_team = {}
     addresses = {}
-    colors = {}
     teams_with_new_games = set()
     # Schedules already fetched (or tried) this run - nothing to gain from
     # the record-mismatch re-fetch below.
@@ -878,7 +877,7 @@ def _refresh(deadline, full=False, manual=False):
     stats_fetched = stats_cached = failures = 0
     for team_id in tracked:
         try:
-            views, address, colors[team_id], fetched, new_games, failed = load_schedule(team_id)
+            views, address, fetched, new_games, failed = load_schedule(team_id)
         except Exception as exc:
             failures += 1
             warnings.append(f"schedule {team_id}: {exc}")
@@ -955,7 +954,7 @@ def _refresh(deadline, full=False, manual=False):
         if not cache or int(cache.get("fetched_at", 0)) >= league_fetched_at.get(t["league"], 0):
             continue
         try:
-            views, address, colors[team_id] = fetch_schedule(team_id, cache)
+            views, address = fetch_schedule(team_id, cache)
         except Exception as exc:
             warnings.append(f"schedule {team_id}: {exc} (record-mismatch re-fetch) - using the cached copy")
             continue
@@ -1012,6 +1011,7 @@ def _refresh(deadline, full=False, manual=False):
     games = merge_games(views_by_team)
     srs = compute_srs(games)
     locations = resolve_locations(addresses, {t: v["name"] for t, v in tracked.items()}, warnings)
+    colors = resolve_colors(tracked, warnings)
 
     # Names for untracked opponents (only seen from the other side).
     names = {team_id: t["name"] for team_id, t in tracked.items()}
@@ -1104,7 +1104,8 @@ def _refresh(deadline, full=False, manual=False):
                 # school's address couldn't be scraped or geocoded.
                 **locations.get(team_id, {}),
                 # color1/color2 (MaxPreps school colors, "#rrggbb") for the
-                # standings shield badges - absent when MaxPreps has none.
+                # standings shield badges - absent when the "colors" row has
+                # none for this team.
                 **colors.get(team_id, {}),
             }
         )

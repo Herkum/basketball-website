@@ -108,7 +108,7 @@ lists live as constants in `admin/app.js`.
   school dialogs, saving `rows` as given; the next refresh overwrites
   everything but `link`). No scrape route, and a direct invoke is
   refused.
-- **`Rankings`** (PK `cache_id`; four singleton rows plus scrape-cache
+- **`Rankings`** (PK `cache_id`; five singleton rows plus scrape-cache
   rows): the site's one
   MaxPreps scrape — regional SRS ratings, plus our league's table written
   to `Standings` (above). Ratings span `TRACKED_LEAGUES` in
@@ -129,6 +129,12 @@ lists live as constants in `admin/app.js`.
   - **`"games"`**: every scraped game, compact list-of-lists, for debugging;
     trimmed to tracked teams' games (`truncated`) near DynamoDB's 400KB
     limit.
+  - **`"colors"`**: school colors (`team_id` → `{color1, color2}`, `"#rrggbb"`)
+    for the standings shields — filled once by hand from tracked teams'
+    MaxPreps schedule pages (colors don't change), never by a refresh.
+    `resolve_colors()` copies them onto `teams`; a tracked team missing
+    here (a newly tracked league) gets a plain shield and a `warnings`
+    entry until it's added.
   - **`"geo"`**: Nominatim geocode cache (`team_id` → `{address, lat, lng}`),
     re-geocoded only when a school's scraped address changes (Nominatim
     policy: ≤1 req/s, identifying User-Agent, cache results). The address
@@ -142,7 +148,7 @@ lists live as constants in `admin/app.js`.
     for the season — see Leagues below), `"league#<slug>"` (a league's
     parsed table),
     and `"sched#<team path>"` (a team's parsed games, every scheduled
-    contest's date, and its address/colors — static, they just ride
+    contest's date, and its address — static, it just rides
     along). A schedule is re-fetched once a listed game's score should be
     in — 9am Pacific the morning after the game (games can run past 10pm,
     and scores are entered after) — but isn't on the cached copy, for up

@@ -83,7 +83,10 @@ function openConfirm({ noun, name, onConfirm }) {
 // behind a fixed crop window, then draw exactly the window's source
 // rectangle onto an output canvas at a larger fixed resolution. Square
 // (1:1) only, matching every real image field in this app (coach/team/
-// player/logo photos are all cropped to a square avatar).
+// player/logo photos are all cropped to a square avatar). The window is
+// always filled: the image can't zoom out or move past it, so a crop never
+// has blank edges. Keyboard: arrow keys move (Shift for bigger steps), +
+// and - zoom.
 function openImageCropDialog(srcDataUrl) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -91,16 +94,25 @@ function openImageCropDialog(srcDataUrl) {
       const SW = 440,
         SH = 440;
       const state = { zoom: 1, ox: 0, oy: 0, nw: img.naturalWidth, nh: img.naturalHeight };
+      // The crop window (82% of the frame) and the least zoom that covers it.
+      const FW = SW * 0.82,
+        FH = SH * 0.82;
       const fit = Math.min(SW / state.nw, SH / state.nh);
-      const cover = Math.max(SW / state.nw, SH / state.nh);
-      const minZoom = Math.round((cover / fit) * 100) / 100;
+      const cover = Math.max(FW / state.nw, FH / state.nh);
+      const minZoom = cover / fit;
+      const maxZoom = Math.max(6, minZoom);
       state.zoom = minZoom;
 
       const backdrop = el("div", { class: "dialog-backdrop" }).also((b) => (b.style.alignItems = "center"));
       const dialog = el("div", { class: "dialog" }).also((d) => (d.style.width = "min(520px, 100%)"));
       dialog.addEventListener("click", (e) => e.stopPropagation());
 
-      const frame = el("div", { class: "admin-crop-frame" }).also((f) => {
+      const frame = el("div", {
+        class: "admin-crop-frame",
+        tabindex: "0",
+        role: "application",
+        "aria-label": "Image crop. Arrow keys move the image; plus and minus zoom.",
+      }).also((f) => {
         f.style.width = SW + "px";
         f.style.height = SH + "px";
       });
@@ -109,19 +121,19 @@ function openImageCropDialog(srcDataUrl) {
       frame.appendChild(imgNode);
       frame.appendChild(windowEl);
 
-      const zoomRange = el("input", { type: "range", min: "0.4", max: "6", step: "0.02" });
+      const zoomRange = el("input", { type: "range", min: String(minZoom), max: String(maxZoom), step: "0.01", "aria-label": "Zoom" });
       const zoomLabel = el("span", { class: "admin-crop-zoom-label" });
 
+      // Keeps the zoom in range and the crop window inside the image.
       function geom() {
-        const FW = SW * 0.82,
-          FH = SH * 0.82;
+        state.zoom = Math.min(maxZoom, Math.max(minZoom, state.zoom));
         const fx = (SW - FW) / 2,
           fy = (SH - FH) / 2;
         const s = fit * state.zoom;
         const dw = state.nw * s,
           dh = state.nh * s;
-        const maxX = Math.max(SW, dw) / 2,
-          maxY = Math.max(SH, dh) / 2;
+        const maxX = Math.max(0, (dw - FW) / 2),
+          maxY = Math.max(0, (dh - FH) / 2);
         state.ox = Math.min(maxX, Math.max(-maxX, state.ox));
         state.oy = Math.min(maxY, Math.max(-maxY, state.oy));
         return { FW, FH, fx, fy, s, dw, dh };
@@ -138,12 +150,14 @@ function openImageCropDialog(srcDataUrl) {
         windowEl.style.width = g.FW + "px";
         windowEl.style.height = g.FH + "px";
         zoomRange.value = String(state.zoom);
-        zoomLabel.textContent = state.zoom.toFixed(2) + "×";
+        // Relative to the least zoom, so it starts at 1.00×.
+        zoomLabel.textContent = (state.zoom / minZoom).toFixed(2) + "×";
       }
       render();
 
       frame.addEventListener("pointerdown", (startEvent) => {
         frame.setPointerCapture(startEvent.pointerId);
+        frame.focus();
         const start = { x: startEvent.clientX, y: startEvent.clientY, ox: state.ox, oy: state.oy };
         function onMove(ev) {
           state.ox = start.ox + (ev.clientX - start.x);
@@ -160,8 +174,22 @@ function openImageCropDialog(srcDataUrl) {
       });
       frame.addEventListener("wheel", (e) => {
         e.preventDefault();
-        state.zoom = Math.min(6, Math.max(minZoom, state.zoom * (e.deltaY > 0 ? 0.94 : 1.06)));
+        state.zoom = state.zoom * (e.deltaY > 0 ? 0.94 : 1.06);
         render();
+      });
+      frame.addEventListener("keydown", (e) => {
+        const step = e.shiftKey ? 40 : 10;
+        const moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+        if (moves[e.key]) {
+          e.preventDefault();
+          state.ox += moves[e.key][0];
+          state.oy += moves[e.key][1];
+          render();
+        } else if (e.key === "+" || e.key === "=" || e.key === "-") {
+          e.preventDefault();
+          state.zoom = state.zoom * (e.key === "-" ? 0.94 : 1.06);
+          render();
+        }
       });
       zoomRange.addEventListener("input", () => {
         state.zoom = Number(zoomRange.value);
@@ -222,7 +250,7 @@ function openImageCropDialog(srcDataUrl) {
       dialog.appendChild(
         el("p", { class: "admin-help", style: "margin:6px 0 0" }, [
           document.createTextNode(
-            "The whole image is shown; the bright square window is what the site will use. Drag the image to reposition, scroll or slide to zoom in."
+            "The whole image is shown; the bright square window is what the site will use. Drag the image to reposition (or use the arrow keys), scroll or slide to zoom in."
           ),
         ])
       );

@@ -851,6 +851,10 @@ main {
 .admin-crop-frame:active {
   cursor: grabbing;
 }
+.admin-crop-frame:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
 .admin-crop-frame img {
   position: absolute;
   max-width: none;
